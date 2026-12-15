@@ -1,0 +1,849 @@
+
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Color Lines 7×7×2</title>
+
+<style>
+* { box-sizing:border-box; }
+
+body {
+    margin:0;
+    min-height:100vh;
+    background:#10131a;
+    color:white;
+    font-family:Arial,sans-serif;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    overflow-x:hidden;
+}
+
+.game {
+    width:100%;
+    max-width:1100px;
+    padding:16px;
+    text-align:center;
+}
+
+h1 {
+    font-size:clamp(23px,4vw,34px);
+    margin:0 0 12px;
+}
+
+.info {
+    display:flex;
+    justify-content:space-around;
+    color:#b9c3d5;
+    margin-bottom:30px;
+}
+
+.scene {
+    width:100%;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    gap:clamp(5px,2vw,30px);
+    perspective:1100px;
+    padding:15px 0 30px;
+}
+
+.side {
+    width:46%;
+    max-width:440px;
+    aspect-ratio:1;
+    display:grid;
+    grid-template-columns:repeat(7,1fr);
+    grid-template-rows:repeat(7,1fr);
+    gap:4px;
+    padding:7px;
+    background:#343d4c;
+    border-radius:9px;
+    position:relative;
+    box-shadow:0 15px 35px #0008;
+}
+
+/* 3D SKLON */
+
+.left {
+    transform:rotateY(30deg) rotateX(0deg) rotateZ(0deg);
+    transform-origin:center center;
+}
+
+.right {
+    transform:rotateY(-30deg) rotateX(0deg) rotateZ(0deg);
+    transform-origin:center center;
+}
+
+.cell {
+    background:#171d28;
+    border:1px solid #293242;
+    border-radius:3px;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    cursor:pointer;
+    min-width:0;
+    min-height:0;
+    position:relative;
+}
+
+.cell.valid {
+    background:#4d5134;
+    box-shadow:inset 0 0 0 2px #e6d65a;
+}
+
+.ball {
+    width:76%;
+    height:76%;
+    border-radius:50%;
+    pointer-events:none;
+    transition:transform .15s;
+}
+
+.ball.preview {
+    width:35%;
+    height:35%;
+    opacity:0.75;
+    filter:brightness(1.15);
+}
+
+.left .ball,
+.right .ball {
+    transform:scaleX(.78);
+}
+
+.ball.selected {
+    outline:3px solid white;
+    outline-offset:2px;
+    filter:brightness(1.2);
+}
+
+.red {background:#ff6870;}
+.blue {background:#65a0ff;}
+.green {background:#55e09a;}
+.yellow {background:#ffe477;}
+.purple {background:#b98cff;}
+.orange {background:#ffa05f;}
+.cyan {background:#50dce0;}
+
+.buttons {
+    display:flex;
+    justify-content:center;
+    gap:10px;
+    flex-wrap:wrap;
+}
+
+button {
+    background:#4287ff;
+    border:0;
+    border-radius:9px;
+    padding:13px 22px;
+    color:white;
+    font-size:16px;
+    font-weight:bold;
+    cursor:pointer;
+}
+
+button:active {
+    transform:scale(.97);
+}
+
+#message {
+    color:#aebbd0;
+    min-height:25px;
+    margin:15px 0;
+}
+
+
+
+.moving-ball {
+    position:fixed;
+    z-index:9999;
+    width:30px;
+    height:30px;
+    border-radius:50%;
+    pointer-events:none;
+    transform:translate(-50%,-50%) scaleX(.78);
+    box-shadow:
+        inset -3px -4px 7px #0003,
+        inset 2px 2px 5px #ffffff55,
+        0 3px 8px #0006;
+    will-change:left,top;
+}
+
+
+
+@media(max-width:600px) {
+    .game {padding:8px;}
+    .scene {gap:3px;}
+
+    .side {
+        gap:2px;
+        padding:3px;
+        border-radius:5px;
+    }
+
+    .info {
+        font-size:12px;
+        margin-bottom:15px;
+    }
+}
+</style>
+</head>
+
+<body>
+<div class="game">
+
+<h1>Color Lines 7×7×2</h1>
+
+<div class="info">
+    <span>Skóre: <b id="score">0</b></span>
+    <span>Vrstva: <b id="layer">—</b></span>
+    <span>Farby: <b>7</b></span>
+</div>
+
+<div class="scene">
+    <div class="side left" id="left"></div>
+    <div class="side right" id="right"></div>
+</div>
+
+<div id="message">
+    Vyber farebný kruh a potom cieľové políčko.
+</div>
+
+<div class="buttons">
+    <button onclick="undo()">↩ Krok späť</button>
+    <button onclick="newGame()">Nová hra</button>
+</div>
+
+</div>
+
+<script>
+const SIZE=7;
+
+const COLORS=[
+    "red","blue","green","yellow",
+    "purple","orange","cyan"
+];
+
+let board=[];
+let previews=[];
+let selected=null;
+let score=0;
+let history=[];
+let animating=false;
+
+function emptyBoard(){
+    board=Array.from({length:2},()=> 
+        Array.from({length:SIZE},()=> 
+            Array(SIZE).fill(null)
+        )
+    );
+}
+
+function randomColor(){
+    return COLORS[Math.floor(Math.random()*COLORS.length)];
+}
+
+function save(){
+    history.push({
+        board:JSON.parse(JSON.stringify(board)),
+        previews:JSON.parse(JSON.stringify(previews)),
+        score:score
+    });
+
+    if(history.length>20) history.shift();
+}
+
+function getFreeSpots(){
+
+    let spots=[];
+
+    for(let l=0;l<2;l++){
+        for(let y=0;y<SIZE;y++){
+            for(let x=0;x<SIZE;x++){
+                if(!board[l][y][x]){
+                    spots.push({layer:l,x,y});
+                }
+            }
+        }
+    }
+
+    return spots;
+}
+
+/* VYTVORENIE NÁHĽADOV */
+
+function createPreviews(count){
+
+    previews=[];
+
+    let spots=getFreeSpots();
+
+    for(let i=0;i<count && spots.length;i++){
+
+        const index=Math.floor(Math.random()*spots.length);
+        const spot=spots.splice(index,1)[0];
+
+        previews.push({
+            layer:spot.layer,
+            x:spot.x,
+            y:spot.y,
+            color:randomColor()
+        });
+    }
+}
+
+/* PREMENA NÁHĽADOV NA VEĽKÉ GUĽÔČKY */
+
+
+function placePreviews(){
+
+    const oldPreviews=[...previews];
+
+    previews=[];
+
+    for(const p of oldPreviews){
+
+        let x=p.x;
+        let y=p.y;
+        let layer=p.layer;
+
+        // Ak je pôvodné políčko obsadené,
+        // nájdeme iné voľné políčko.
+        if(board[layer][y][x]){
+
+            let spots=[];
+
+            for(let l=0;l<2;l++){
+                for(let row=0;row<SIZE;row++){
+                    for(let col=0;col<SIZE;col++){
+
+                        if(!board[l][row][col]){
+
+                            // Neobsadzujeme políčka
+                            // ostatných náhľadov.
+                            const reserved=oldPreviews.some(other=>
+                                other!==p &&
+                                other.layer===l &&
+                                other.x===col &&
+                                other.y===row
+                            );
+
+                            if(!reserved){
+                                spots.push({
+                                    layer:l,
+                                    x:col,
+                                    y:row
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+
+            if(!spots.length) continue;
+
+            const index=Math.floor(Math.random()*spots.length);
+
+            layer=spots[index].layer;
+            x=spots[index].x;
+            y=spots[index].y;
+        }
+
+        board[layer][y][x]=p.color;
+    }
+}
+
+
+/* KONTROLA LÍNIÍ */
+
+function checkLines(){
+
+    let remove=new Set();
+
+    for(let l=0;l<2;l++){
+        for(let y=0;y<SIZE;y++){
+            for(let x=0;x<SIZE;x++){
+
+                const color=board[l][y][x];
+
+                if(!color) continue;
+
+                for(const [dx,dy] of [[1,0],[0,1],[1,1],[-1,1]]){
+
+                    let cells=[[x,y]];
+
+                    let nx=x+dx;
+                    let ny=y+dy;
+
+                    while(nx>=0 && nx<SIZE &&
+                          ny>=0 && ny<SIZE &&
+                          board[l][ny][nx]===color){
+
+                        cells.push([nx,ny]);
+
+                        nx+=dx;
+                        ny+=dy;
+                    }
+
+                    if(cells.length>=5){
+                        cells.forEach(([cx,cy])=>{
+                            remove.add(`${l},${cx},${cy}`);
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    remove.forEach(key=>{
+        const [l,x,y]=key.split(",").map(Number);
+        board[l][y][x]=null;
+    });
+
+    score+=remove.size*10;
+
+    return remove.size;
+}
+
+/* VYKRESLENIE */
+
+function draw(){
+
+    for(let layer=0;layer<2;layer++){
+
+        const element=document.getElementById(
+            layer===0?"left":"right"
+        );
+
+        element.innerHTML="";
+
+        for(let y=0;y<SIZE;y++){
+            for(let x=0;x<SIZE;x++){
+
+                const cell=document.createElement("div");
+                cell.className="cell";
+
+                const color=board[layer][y][x];
+
+                if(color){
+
+                    const ball=document.createElement("div");
+                    ball.className="ball "+color;
+
+                    if(selected &&
+                       selected.layer===layer &&
+                       selected.x===x &&
+                       selected.y===y){
+
+                        ball.classList.add("selected");
+                    }
+
+                    cell.appendChild(ball);
+
+                } else {
+
+                    const preview=previews.find(p=>
+                        p.layer===layer &&
+                        p.x===x &&
+                        p.y===y
+                    );
+
+                    if(preview){
+
+                        const ball=document.createElement("div");
+                        ball.className="ball preview "+preview.color;
+
+                        cell.appendChild(ball);
+                    }
+                }
+
+                if(selected && !color){
+
+    if(hasPath(
+        selected.layer,
+        selected.x,
+        selected.y,
+        layer,
+        x,
+        y
+    )){
+        cell.classList.add("valid");
+    }
+}
+
+                cell.addEventListener("click",()=>{
+                    clickCell(layer,x,y);
+                });
+
+                element.appendChild(cell);
+            }
+        }
+    }
+
+    document.getElementById("score").textContent=score;
+
+    document.getElementById("layer").textContent=
+        selected ? (selected.layer===0?"ĽAVÁ":"PRAVÁ"):"—";
+}
+
+
+
+function findPath(startLayer,startX,startY,endLayer,endX,endY){
+
+    let visited=Array.from({length:2},()=> 
+        Array.from({length:SIZE},()=> 
+            Array(SIZE).fill(false)
+        )
+    );
+
+    let queue=[{
+        layer:startLayer,
+        x:startX,
+        y:startY,
+        path:[{layer:startLayer,x:startX,y:startY}]
+    }];
+
+    visited[startLayer][startY][startX]=true;
+
+    const directions=[
+        [0,-1],
+        [0,1],
+        [-1,0],
+        [1,0]
+    ];
+
+    while(queue.length){
+
+        const current=queue.shift();
+
+        const {layer,x,y,path}=current;
+
+        if(layer===endLayer && x===endX && y===endY){
+            return path;
+        }
+
+        let neighbors=[];
+
+        // Pohyb po doske
+        for(const [dx,dy] of directions){
+
+            neighbors.push({
+                layer,
+                x:x+dx,
+                y:y+dy
+            });
+        }
+
+        // Zrkadlový prechod na druhú dosku
+        neighbors.push({
+            layer:1-layer,
+            x:SIZE-1-x,
+            y
+        });
+
+        for(const next of neighbors){
+
+            const l=next.layer;
+            const nx=next.x;
+            const ny=next.y;
+
+            if(nx<0 || nx>=SIZE || ny<0 || ny>=SIZE){
+                continue;
+            }
+
+            if(visited[l][ny][nx]) continue;
+
+            if(board[l][ny][nx]!==null) continue;
+
+            visited[l][ny][nx]=true;
+
+            queue.push({
+                layer:l,
+                x:nx,
+                y:ny,
+                path:[...path,next]
+            });
+        }
+    }
+
+    return null;
+}
+
+function hasPath(startLayer,startX,startY,endLayer,endX,endY){
+
+    return findPath(
+        startLayer,startX,startY,
+        endLayer,endX,endY
+    )!==null;
+}
+
+
+
+function getCellCenter(point){
+
+    const boardElement=document.getElementById(
+        point.layer===0 ? "left" : "right"
+    );
+
+    const cell=boardElement.children[
+        point.y*SIZE+point.x
+    ];
+
+    const rect=cell.getBoundingClientRect();
+
+    return {
+        x:rect.left+rect.width/2,
+        y:rect.top+rect.height/2,
+        width:rect.width,
+        height:rect.height
+    };
+}
+
+function animateSegment(ball,from,to,duration){
+
+    return new Promise(resolve=>{
+
+        const start=performance.now();
+
+        function frame(now){
+
+            const progress=Math.min(
+                (now-start)/duration,1
+            );
+
+            // Plynulý pohyb
+            const eased=progress;
+
+            const x=from.x+(to.x-from.x)*eased;
+            const y=from.y+(to.y-from.y)*eased;
+
+            ball.style.left=x+"px";
+            ball.style.top=y+"px";
+
+            if(progress<1){
+                requestAnimationFrame(frame);
+            } else {
+                resolve();
+            }
+        }
+
+        requestAnimationFrame(frame);
+    });
+}
+
+async function animateMove(path,color){
+
+    animating=true;
+
+    const start=path[0];
+
+    // Odstránime guľôčku iba zo štartovacieho políčka.
+    board[start.layer][start.y][start.x]=null;
+
+    draw();
+
+    const first=getCellCenter(start);
+
+    // Vytvoríme jednu samostatnú vizuálnu guľôčku.
+    const ball=document.createElement("div");
+
+    ball.className="moving-ball "+color;
+
+    ball.style.width=(first.width*.76)+"px";
+    ball.style.height=(first.height*.76)+"px";
+
+    ball.style.left=first.x+"px";
+    ball.style.top=first.y+"px";
+
+    document.body.appendChild(ball);
+
+    // Pohyb po jednotlivých políčkach.
+    for(let i=1;i<path.length;i++){
+
+        const from=getCellCenter(path[i-1]);
+        const to=getCellCenter(path[i]);
+
+        await animateSegment(ball,from,to,30);
+    }
+
+    // Odstránime animovaný objekt.
+    ball.remove();
+
+    // Až teraz sa guľôčka zapíše do hernej dosky.
+    const end=path[path.length-1];
+
+    board[end.layer][end.y][end.x]=color;
+
+    // Ak cieľové políčko obsahovalo preview, odstránime ho.
+    previews=previews.filter(p=>
+        !(p.layer===end.layer &&
+          p.x===end.x &&
+          p.y===end.y)
+    );
+
+    animating=false;
+
+    draw();
+}
+
+
+
+
+/* HERNÝ ŤAH */
+
+
+
+async function clickCell(layer,x,y){
+
+    if(animating) return;
+
+    if(!selected){
+
+        if(!board[layer][y][x]) return;
+
+        selected={layer,x,y};
+        draw();
+        return;
+    }
+
+    if(selected.layer===layer &&
+       selected.x===x &&
+       selected.y===y){
+
+        selected=null;
+        draw();
+        return;
+    }
+
+    if(board[layer][y][x]){
+
+        selected={layer,x,y};
+        draw();
+        return;
+    }
+
+    const path=findPath(
+        selected.layer,
+        selected.x,
+        selected.y,
+        layer,
+        x,
+        y
+    );
+
+    if(!path){
+
+        document.getElementById("message").textContent=
+            "Cesta je zablokovaná!";
+
+        return;
+    }
+
+    save();
+
+    const color=board[selected.layer][selected.y][selected.x];
+
+    selected=null;
+
+    await animateMove(path,color);
+
+    let removed=checkLines();
+
+    if(!removed){
+
+        placePreviews();
+
+        removed=checkLines();
+    }
+
+    if(!removed){
+        createPreviews(3);
+    }
+
+    draw();
+
+    document.getElementById("message").textContent=
+        removed ? "Výborne! Vytvoril si líniu." :
+        "Ťah vykonaný.";
+
+    checkGameOver();
+}
+
+
+/* KONTROLA KONCA HRY */
+
+function checkGameOver(){
+
+    const free=getFreeSpots();
+
+    if(free.length===0 && previews.length===0){
+
+        document.getElementById("message").textContent=
+            "Koniec hry! Žiadne voľné políčka.";
+    }
+}
+
+/* KROK SPÄŤ */
+
+function undo(){
+
+if(animating) return;
+
+    if(!history.length) return;
+
+    const state=history.pop();
+
+    board=state.board;
+    previews=state.previews;
+    score=state.score;
+    selected=null;
+
+    draw();
+
+    document.getElementById("message").textContent=
+        "Posledný ťah vrátený.";
+}
+
+/* NOVÁ HRA */
+
+function newGame(){
+
+animating=false;
+
+    emptyBoard();
+
+    previews=[];
+    selected=null;
+    score=0;
+    history=[];
+
+    // Začiatočných 12 veľkých guliek.
+    let spots=getFreeSpots();
+
+    for(let i=0;i<12 && spots.length;i++){
+
+        const index=Math.floor(Math.random()*spots.length);
+        const spot=spots.splice(index,1)[0];
+
+        board[spot.layer][spot.y][spot.x]=randomColor();
+    }
+
+    createPreviews(3);
+
+    draw();
+
+    document.getElementById("message").textContent=
+        "Nová hra. Vyber farebný kruh.";
+}
+
+newGame();
+
+</script>
+</body>
+</html>
+
